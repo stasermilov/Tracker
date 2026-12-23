@@ -201,16 +201,33 @@ describe('Tracker', () => {
     assert.equal(run.newAlerts, 1);
   });
 
+  test('backfilled trades are listed but only trades after the account was added are notified', async () => {
+    await setup({ ai: [ALICE], geopolitics: [] }, { backfillHours: 24 });
+    client.trades[ALICE] = [tradeRow({ timestamp: T0 - 5 * 3600, key: 'backfill' })];
+    let run = await tracker.runCheck();
+    assert.equal(run.newAlerts, 1, 'backfill is listed');
+    assert.equal(notifier.batches.length, 0, 'but not notified');
+    assert.equal(store.state.alerts[0].backfill, true);
+
+    // A real trade seen hours late (GitHub's schedule can lag) is still notified.
+    nowMs += 6 * 3600_000;
+    client.trades[ALICE].unshift(tradeRow({ timestamp: T0 + 600, key: 'late-seen' }));
+    run = await tracker.runCheck();
+    assert.equal(run.newAlerts, 1);
+    assert.deepEqual(notifier.batches.map((batch) => batch.map((alert) => alert.trade.timestamp)), [[T0 + 600]]);
+  });
+
   test('NOTIFY_MAX_AGE_MINUTES lists older trades without sending them', async () => {
-    await setup({ ai: [ALICE], geopolitics: [] }, { backfillHours: 24, notifyMaxAgeMinutes: 60 });
+    await setup({ ai: [ALICE], geopolitics: [] }, { notifyMaxAgeMinutes: 60 });
+    nowMs += 6 * 3600_000;
     client.trades[ALICE] = [
-      tradeRow({ timestamp: T0 - 600, key: 'ten-minutes-ago' }),
-      tradeRow({ timestamp: T0 - 5 * 3600, key: 'five-hours-ago' }),
+      tradeRow({ timestamp: T0 + 6 * 3600 - 600, key: 'ten-minutes-ago' }),
+      tradeRow({ timestamp: T0 + 3600, key: 'five-hours-ago' }),
     ];
     const run = await tracker.runCheck();
     assert.equal(run.newAlerts, 2, 'both are listed');
-    assert.deepEqual(notifier.batches.map((batch) => batch.map((alert) => alert.trade.timestamp)), [[T0 - 600]]);
-    const old = store.state.alerts.find((alert) => alert.trade.timestamp === T0 - 5 * 3600);
+    assert.deepEqual(notifier.batches.map((batch) => batch.map((alert) => alert.trade.timestamp)), [[T0 + 6 * 3600 - 600]]);
+    const old = store.state.alerts.find((alert) => alert.trade.timestamp === T0 + 3600);
     assert.equal(old.delivery, undefined);
   });
 

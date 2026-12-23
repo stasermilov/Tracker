@@ -59,21 +59,22 @@ the account appears within a minute or two.
 Good to know:
 
 - The first check of a newly listed account fills the dashboard with its qualifying trades from the past 24 hours.
-  Only trades from the last hour are sent as notifications, so you are not flooded with old ones.
-- GitHub runs schedules on a best-effort basis. When it is busy, runs start a few minutes late, so alerts may lag
-  a little behind the trade. For a brand-new repository, GitHub sometimes takes much longer to start the schedule
-  at all; see [below](#if-the-5-minute-schedule-doesnt-run).
+  Those are listed but not sent as notifications; every trade made after the account was added is notified.
+- **How the 5-minute cadence works:** each run starts the next one 5 minutes after it began. GitHub's own
+  schedule is best-effort (in practice it fires only every few hours), so it serves as a safety net that restarts
+  the chain if it ever stops, for example after a GitHub outage. Runs show in the **Actions** tab as
+  **workflow_dispatch** (the chain), **schedule** or **push**.
 - The published dashboard is public, like the repository. Its data comes from Polymarket's public API.
 - Between runs, the tracker remembers what it has already reported on the `tracker-state` branch.
-- To pause it: **Actions → Tracker → ⋯ → Disable workflow**. GitHub also pauses scheduled workflows after 60 days
-  without repository activity. Re-enable it on the same page.
+- To pause it: **Actions → Tracker → ⋯ → Disable workflow**, and re-enable it on the same page. To stop only the
+  5-minute chain (leaving the best-effort schedule), add a repository variable `TRACKER_CHAIN` with the value `off`.
 - If you also run the app yourself with the same notification settings, you will get every notification twice.
 
-### If the 5-minute schedule doesn't run
+### If the 5-minute checks stop
 
-The **Actions** tab lists every run with what started it. Scheduled runs say **schedule**. If none appear, GitHub's
-scheduler has not picked the workflow up. A free external scheduler can start the workflow every 5 minutes
-instead, which is also more punctual:
+The chain restarts on GitHub's next scheduled run, which can take hours. You can restart it at once with
+**Actions → Tracker → Run workflow**. If you would rather not depend on the chain at all, a free external scheduler
+can start the workflow every 5 minutes instead:
 
 1. **Create a token that can only start workflows in this repository.** On GitHub go to **Settings → Developer
    settings → Personal access tokens → Fine-grained tokens → Generate new token**. Under **Repository access**

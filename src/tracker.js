@@ -264,7 +264,13 @@ export class Tracker extends EventEmitter {
         current.lastCheckedAt = this.now();
         current.lastError = null;
         const categories = Object.keys(current.categories);
-        for (const trade of fresh) alerts.push(buildAlert(current, trade, categories, this.now()));
+        // Older records have no addedAtSec; their tracking start is the add time minus the backfill.
+        const addedAt = current.addedAtSec ?? current.trackingSince + this.backfillSeconds;
+        for (const trade of fresh) {
+          const alert = buildAlert(current, trade, categories, this.now());
+          if (trade.timestamp < addedAt) alert.backfill = true;
+          alerts.push(alert);
+        }
         checked++;
       } catch (err) {
         const message = describeError(err);
@@ -310,13 +316,19 @@ export class Tracker extends EventEmitter {
 
   async #deliver(alerts) {
     if (!this.notifier.enabled) return;
-    let due = alerts;
+    // Trades from before an account was added are only listed.
+    let due = alerts.filter((alert) => !alert.backfill);
+    if (due.length < alerts.length) {
+      this.logger.info(`Listed ${alerts.length - due.length} trade(s) from before their account was added without notifying`);
+    }
+    if (!due.length) return;
     if (this.notifyMaxAgeSeconds > 0) {
       const nowSec = Math.floor(this.now() / 1000);
-      due = alerts.filter((alert) => nowSec - alert.trade.timestamp <= this.notifyMaxAgeSeconds);
-      if (due.length < alerts.length) {
-        this.logger.info(`Listed ${alerts.length - due.length} older trade(s) without sending notifications (NOTIFY_MAX_AGE_MINUTES)`);
+      const fresh = due.filter((alert) => nowSec - alert.trade.timestamp <= this.notifyMaxAgeSeconds);
+      if (fresh.length < due.length) {
+        this.logger.info(`Listed ${due.length - fresh.length} older trade(s) without sending notifications (NOTIFY_MAX_AGE_MINUTES)`);
       }
+      due = fresh;
       if (!due.length) return;
     }
     try {

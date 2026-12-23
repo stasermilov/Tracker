@@ -23,6 +23,9 @@ export function newTraderRecord(address, nowMs, backfillSeconds = 0) {
     categories: {},
     // Trades before this moment (epoch seconds) never alert.
     trackingSince: Math.floor(nowMs / 1000) - backfillSeconds,
+    // When the account was added (epoch seconds). Trades before this are
+    // backfill: listed, but not sent as notifications.
+    addedAtSec: Math.floor(nowMs / 1000),
     // Newest qualifying trade timestamp seen so far (epoch seconds).
     lastTradeTs: 0,
     // tradeKey -> trade timestamp, for qualifying trades already processed.

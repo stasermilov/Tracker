@@ -7,9 +7,10 @@
 name: Tracker
 
 on:
+  # Each run starts the next one 5 minutes after it began (the "next" job).
+  # GitHub's own schedule is best-effort and here fires only every few hours,
+  # so it is just the safety net that restarts that chain if it ever stops.
   schedule:
-    # Every 5 minutes, offset from the top of the hour, when GitHub is busiest
-    # and scheduled runs are most often delayed.
     - cron: "2-59/5 * * * *"
   # Also run right after changes are pushed (e.g. an edit to traders/*.txt),
   # so a newly listed account shows up without waiting for the schedule.
@@ -18,6 +19,7 @@ on:
 
 permissions:
   contents: write # keeps tracker state on the tracker-state branch
+  actions: write # lets each run start the next one
   pages: write
   id-token: write
 
@@ -33,7 +35,11 @@ jobs:
     timeout-minutes: 15
     outputs:
       publish: ${{ steps.pages.outcome == 'success' }}
+      started: ${{ steps.start.outputs.at }}
     steps:
+      - id: start
+        run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -52,10 +58,9 @@ jobs:
 
       - name: Check Polymarket and send notifications
         env:
-          # A newly listed account's last 24 hours show up in the dashboard,
-          # but only trades from the last hour are sent as notifications.
+          # A newly listed account's last 24 hours show up in the dashboard;
+          # only trades made after it was added are sent as notifications.
           BACKFILL_HOURS: "24"
-          NOTIFY_MAX_AGE_MINUTES: "60"
           MIN_TRADE_USD: ${{ vars.MIN_TRADE_USD }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -103,3 +108,20 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v4
         id: deployment
+
+  next:
+    needs: check
+    # Runs even when the check failed, so one bad run doesn't stop the chain.
+    # Set the repository variable TRACKER_CHAIN to "off" to stop it.
+    if: always() && needs.check.result != 'skipped' && needs.check.result != 'cancelled' && vars.TRACKER_CHAIN != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Start the next check 5 minutes after this one began
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STARTED: ${{ needs.check.outputs.started }}
+        run: |
+          wait=$(( ${STARTED:-$(date +%s)} + 300 - $(date +%s) ))
+          if [ "$wait" -gt 0 ]; then sleep "$wait"; fi
+          gh workflow run tracker.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
